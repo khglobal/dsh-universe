@@ -25,6 +25,13 @@ export interface AggregatorDeps {
   onTheme?(sessionId: string, theme: ThemeId): void;
 }
 
+/**
+ * The session whose building this one belongs to: a subagent's or side conversation's `parentSession`. In DSH 0.4 a
+ * rewind also names its source there (`origin: 'rewind'`), but it continues that conversation as an ordinary session,
+ * so it has no building but its own.
+ */
+export const hostSessionOf = (h: SessionLike['header']): string | undefined => (h?.origin === 'rewind' ? undefined : s(h?.parentSession));
+
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
 const s = (v: unknown) => (typeof v === 'string' ? v : undefined);
@@ -86,7 +93,7 @@ export function createAggregator(deps: AggregatorDeps): Aggregator {
   function session(ses: SessionLike): UEvent[] {
     known.add(ses.id);
     const h = rec(ses.header);
-    const parent = s(h.parentSession);
+    const parent = hostSessionOf(ses.header);
     return out([{
       type: 'agent',
       data: {
