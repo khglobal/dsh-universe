@@ -3,6 +3,14 @@
 Member releases of `@khglobal/dsh-universe`. `scripts/release.mjs` uses the section for the version it cuts as the
 release notes; without one, it lists the source commits since the last release.
 
+## 0.3.4
+
+- **Works on DeepSeek Harness 0.4.** The same build runs on 0.2 and 0.4; it looks at what the host offers instead of
+  at a version number. On 0.4, folders keep their names and new sessions go to their folder's district (DSH moved a
+  workspace's folder into its environment), and the renamed `document_*` tools count as edits like `office_*` did.
+- **A rewound conversation has its own building.** DSH 0.4 continues it in a new session that names the old one as its
+  source; it is no longer drawn as a subagent of the old building.
+
 ## 0.3.2
 
 - **The pile beside the Review Center is gone.** The quay plaza east of the hall held nine pieces of street

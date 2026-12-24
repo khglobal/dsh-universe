@@ -1,11 +1,14 @@
-// DSH 0.2.2-rc.2 tool names → categories. Unknown names are `other`.
+// DSH tool names → categories, for every DSH version the plugin runs on: a renamed tool is listed under both names.
+// Unknown names are `other`.
 import type { Category, CategoryTable } from '@dsh-universe/model';
 
 const T: Record<string, Category> = {};
 const put = (c: Category, ...names: string[]) => { for (const n of names) T[n] = c; };
 put('read', 'read', 'read_image', 'cordis_inspect_list', 'cordis_inspect_query', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource');
 put('search', 'glob', 'grep', 'session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read');
-put('edit', 'write', 'edit', 'apply_patch', 'str_replace_editor', 'office_render', 'office_convert', 'office_recalculate');
+put('edit', 'write', 'edit', 'apply_patch', 'str_replace_editor',
+  'office_render', 'office_convert', 'office_recalculate',          // up to DSH 0.2.3-alpha.2
+  'document_render', 'document_convert', 'document_recalculate');   // the same tools since then
 put('exec', 'bash', 'pwsh', 'job_output', 'job_list', 'job_kill', 'run_code', 'create_worktree');
 put('web', 'web_search', 'web_fetch');
 put('delegate', 'subagent', 'subagent_claude_code', 'subagent_codex', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'wait_agent', 'workflow',

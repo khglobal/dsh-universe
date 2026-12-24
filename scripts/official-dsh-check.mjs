@@ -74,6 +74,10 @@ try {
     page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
     page.on('request', (r) => { const u = new URL(r.url()); if (/^https?:$/u.test(u.protocol) && u.host !== origin) problems.push(`non-local request: ${r.url()}`); });
 
+    // What the plugin's Host answers: a workspace must arrive with its folder name on every DSH version.
+    const answers = [];
+    page.on('response', (r) => { if (new URL(r.url()).pathname === '/api/khglobal-dsh-universe') answers.push(r.text().catch(() => '')); });
+
     await page.goto(url);
     // First run shows DSH's preview notice; close it (its only button) before using the sidebar.
     const notice = page.getByRole('button', { name: 'Continue' });
@@ -91,6 +95,9 @@ try {
     if (canvases < 1) problems.push('the city canvas did not appear');
     const text = await page.evaluate(() => document.body.innerText);
     for (const want of ['need you', 'City', 'List', 'Everything']) if (!text.includes(want)) problems.push(`panel text "${want}" missing`);
+    const folders = [...(await Promise.all(answers)).join('\n').matchAll(/"type":"workspace","data":\{[^}]*"displayPath":"([^"]*)"/gu)].map((m) => m[1]);
+    step(`workspace folders the plugin read: ${JSON.stringify(folders)}`);
+    if (!folders.length || folders.some((f) => !f)) problems.push(`workspace without its folder name: ${JSON.stringify(folders)}`);
     await page.screenshot({ path: join(T, 'city.png') });
     await clear();
     await page.getByRole('button', { name: 'List' }).first().click();
@@ -103,6 +110,10 @@ try {
     await page.waitForTimeout(2500);
     await clear();
     await page.getByText('DSH Universe').last().click();
+    await page.waitForTimeout(1500);
+    // DSH 0.4 opens a plugin's page on its settings and keeps the README under Overview.
+    const overview = page.getByText('Overview', { exact: true });
+    if (await overview.count()) await overview.first().click();
     await page.waitForTimeout(4000);
     const images = await page.evaluate(() => [...document.images].filter((i) => i.src.includes('screenshots')).map((i) => ({ src: i.src, w: i.naturalWidth })));
     if (isTarball && (images.length !== 3 || images.some((i) => i.w === 0))) problems.push(`README screenshots: ${JSON.stringify(images)}`);
@@ -113,7 +124,13 @@ try {
 
   // Isolation held, and the host said nothing about the plugin.
   const ws = JSON.parse(readFileSync(join(home, '.dsh/storages/workspace.json'), 'utf8'));
-  for (const w of Object.values(ws.tables?.workspaces ?? {})) if (!w.path.startsWith(docs)) problems.push(`workspace outside the temp Documents: ${w.path}`);
+  // The folder is on the workspace's own record in DSH 0.2 and on its environment's record in 0.4.
+  const folders = [
+    ...Object.values(ws.tables?.workspaces ?? {}).flatMap((w) => w.path ?? []),
+    ...Object.values(ws.tables?.environments ?? {}).flatMap((e) => (e.resources ?? []).map((r) => r.path)),
+  ];
+  if (!folders.length) problems.push('no workspace folder found in the storage: the isolation cannot be checked');
+  for (const f of folders) if (!f.startsWith(docs)) problems.push(`workspace outside the temp Documents: ${f}`);
   for (const line of log.split('\n')) if (/universe|error|warn/iu.test(line) && !line.startsWith('dsh web:')) problems.push(`host log: ${line}`);
   step(`host log:\n${log.trim()}`);
 } finally {

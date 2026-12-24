@@ -2,7 +2,7 @@
 // day storage, keeps the placement, refreshes the other sources and answers the two routes. Event handling is a
 // constant-time append; any failure stops only this aggregator, never the host.
 import { createStore, sizesOf, type UEvent } from '@dsh-universe/model';
-import { createAggregator, type SessionEventLike, type SessionLike } from './aggregator.ts';
+import { createAggregator, hostSessionOf, type SessionEventLike, type SessionLike } from './aggregator.ts';
 import { backfill, type SessionQueryLike } from './backfill.ts';
 import { dshCategories } from './categories.ts';
 import { dayTotals } from './history.ts';
@@ -163,7 +163,7 @@ export async function startDshHost(deps: HostDeps): Promise<DshHost> {
   // aggregator.event() emits the agent (with the header's createdAt) the first time it sees the session.
   on('session/created', (s) => {
     const h = (s as SessionLike).header;
-    if (h?.parentSession || h?.origin === 'subagent') ingest(aggregator.session(s as SessionLike));
+    if (hostSessionOf(h) || h?.origin === 'subagent') ingest(aggregator.session(s as SessionLike));
   });
   on('session/event', (s, ev) => ingest(aggregator.event(s as SessionLike, ev as SessionEventLike)));
   on('subagent/start', (info) => ingest(aggregator.subagent(info)));

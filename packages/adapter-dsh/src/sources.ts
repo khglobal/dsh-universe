@@ -9,8 +9,12 @@ const rec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
 const s = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 export interface SourceServices {
-  /** `workspaceRegistry.list()` rows: `{ id, path, title, sessionIds }`. */
-  workspaceRegistry?: { list?(): readonly unknown[] };
+  /**
+   * `workspaceRegistry.list()` rows: `{ id, title, sessionIds }` and the folder. In DSH 0.2 the row names it
+   * (`path`); in 0.4 the row names its default environment (`defaultEnvironmentId`) and `environments` knows the
+   * folder. Which one it is shows on the row, so no version is checked.
+   */
+  workspaceRegistry?: { list?(): readonly unknown[]; environments?: { mainDirectory?(id: string): unknown } };
   /** `schedule.list({ limit })` → `{ items }`. */
   schedule?: { list?(input: { limit?: number }): Promise<unknown> | unknown };
   /** `mcpManager.list()` → `{ name, configured, status: { state } }[]`. */
@@ -43,6 +47,16 @@ const MCP_STATE: Record<string, 'connected' | 'connecting' | 'failed' | 'disable
 
 /** The display path of a workspace: the folder name only (the full path never leaves the host). */
 export const folderOf = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+
+/** The folder of a `workspaceRegistry.list()` row; '' when there is none or it cannot be read. */
+function folderPathOf(registry: SourceServices['workspaceRegistry'], row: Rec): string {
+  const path = s(row.path);
+  if (path) return path;
+  const environment = s(row.defaultEnvironmentId);
+  if (!environment) return '';
+  // Throws for an environment the host does not know; that workspace then has no folder, the others keep theirs.
+  try { return s(registry?.environments?.mainDirectory?.(environment)) ?? ''; } catch { return ''; }
+}
 
 const trimSep = (p: string) => p.replace(/[\\/]+$/, '');
 /** The workspace whose folder is `cwd` or contains it; the longest folder wins. '' when none. */
@@ -88,7 +102,7 @@ export function createSources(get: () => SourceServices, log: (m: string) => voi
       if (Array.isArray(rows)) for (const w of rows) {
         const x = rec(w), id = s(x.id);
         if (!id) continue;
-        const path = s(x.path) ?? '';
+        const path = folderPathOf(svc.workspaceRegistry, x);
         if (path) folders.push({ id, path: trimSep(path) });
         r.push({ type: 'workspace', data: { id, title: s(x.title) || folderOf(path), displayPath: folderOf(path) } });
         if (Array.isArray(x.sessionIds)) for (const sid of x.sessionIds) if (typeof sid === 'string') wsOfSession.set(sid, id);
