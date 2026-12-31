@@ -10,7 +10,7 @@ import type { KvLike } from './kv.ts';
 import { createPlacementKeeper } from './placement-keeper.ts';
 import { dshCapabilities, dshPlatform } from './platform.ts';
 import { createHandler, type NeighbourRoutes, type SinceValue, type SnapshotValue } from './routes.ts';
-import { createSources, type SourceServices } from './sources.ts';
+import { createSources, type SourcePart, type SourceServices } from './sources.ts';
 import { createDayStore, dayOf } from './storage.ts';
 import { carryOver, STANDING } from './rollover.ts';
 
@@ -143,8 +143,8 @@ export async function startDshHost(deps: HostDeps): Promise<DshHost> {
     try { fn(...a); } catch { log(name + ': event skipped'); }
   };
 
-  async function refresh() {
-    const evs = await sources.read();
+  async function refresh(only?: SourcePart) {
+    const evs = await sources.read(only);
     // Sessions whose workspace became known since they appeared.
     const late: UEvent[] = [];
     for (const e of store.today().events) {
@@ -168,9 +168,9 @@ export async function startDshHost(deps: HostDeps): Promise<DshHost> {
   on('session/event', (s, ev) => ingest(aggregator.event(s as SessionLike, ev as SessionEventLike)));
   on('subagent/start', (info) => ingest(aggregator.subagent(info)));
   on('subagent/end', (info) => ingest(aggregator.subagentEnd(info)));
-  on('schedule/changed', () => { void refresh(); });
-  on('mcp-manager/status', () => { void refresh(); });
-  on('plugin-manager/changed', () => { void refresh(); });
+  on('schedule/changed', () => { void refresh('schedule'); });
+  on('mcp-manager/status', () => { void refresh('mcp'); });
+  on('plugin-manager/changed', () => { void refresh('plugins'); });
 
   await refresh().catch(() => log('sources: refresh failed'));
   // Building sizes go into the placement record now and then, so earlier days look as they ended (sizes only).
@@ -191,11 +191,15 @@ export async function startDshHost(deps: HostDeps): Promise<DshHost> {
   const ready = deps.noBackfill ? Promise.resolve() : (async () => {
     try {
       // On DSH 0.2.2-rc.2 the workspace registry is not readable yet when this plugin starts;
-      // backfilled sessions would all land in the default district. Wait a little for it.
+      // backfilled sessions would all land in the default district. Wait a little for it, looking at
+      // nothing else meanwhile: the host is still starting, and a full read each time held it up for seconds.
+      const waits = !sources.knowsWorkspaces();
       for (let waited = 0; !sources.knowsWorkspaces() && waited < (deps.registryWaitMs ?? 5000) && !stopped; waited += 250) {
         await new Promise((r) => setTimeout(r, 250));
-        await refresh().catch(() => undefined);
+        await refresh('workspaces').catch(() => undefined);
       }
+      // The other services may have come up during the wait too.
+      if (waits && !stopped) await refresh().catch(() => undefined);
       const r = await backfill({ query: svc('sessionQuery') as SessionQueryLike | undefined, aggregator, dayStart: localMidnight(now()), now });
       // Backfill events first in time. After a restart the backfill re-derives what today's log already holds (same
       // session log, same conversion, same JSON); those are not stored again, or every restart would add a copy of
