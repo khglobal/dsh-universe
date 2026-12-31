@@ -10,6 +10,9 @@ release notes; without one, it lists the source commits since the last release.
   workspace's folder into its environment), and the renamed `document_*` tools count as edits like `office_*` did.
 - **A rewound conversation has its own building.** DSH 0.4 continues it in a new session that names the old one as its
   source; it is no longer drawn as a subagent of the old building.
+- **DSH starts faster with the plugin installed.** While waiting for the workspace list at start, the plugin re-read
+  the whole plugin list several times a second. It now looks only at the workspaces, and a change in connectors,
+  schedules or plugins re-reads only that one.
 
 ## 0.3.2
 

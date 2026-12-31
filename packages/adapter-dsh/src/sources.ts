@@ -71,9 +71,15 @@ export function folderMatch(folders: readonly { id: string; path: string }[], cw
   return best;
 }
 
+/** What `Sources.read` can read on its own. */
+export type SourcePart = 'workspaces' | 'schedule' | 'mcp' | 'plugins';
+
 export interface Sources {
-  /** Reads every source now; returns model events (deduplicated by the store). */
-  read(): Promise<UEvent[]>;
+  /**
+   * Reads the sources now, all of them or one; returns model events (deduplicated by the store). `plugins` is the
+   * expensive one: DSH builds that list from every installed package on each call, on the main thread.
+   */
+  read(only?: SourcePart): Promise<UEvent[]>;
   /** The session's workspace: from the registry, else the workspace whose folder holds `cwd`; '' when neither. */
   workspaceOf(sessionId: string, cwd?: string): string;
   mcpServers(): string[];
@@ -94,10 +100,11 @@ export function createSources(get: () => SourceServices, log: (m: string) => voi
   };
 
   return {
-    async read() {
+    async read(only) {
+      const wants = (part: SourcePart) => only === undefined || only === part;
       const svc = get();
       const r: unknown[] = [];
-      const rows = await safe('workspaces', () => svc.workspaceRegistry?.list?.());
+      const rows = wants('workspaces') ? await safe('workspaces', () => svc.workspaceRegistry?.list?.()) : undefined;
       if (Array.isArray(rows)) folders = [];
       if (Array.isArray(rows)) for (const w of rows) {
         const x = rec(w), id = s(x.id);
@@ -107,7 +114,7 @@ export function createSources(get: () => SourceServices, log: (m: string) => voi
         r.push({ type: 'workspace', data: { id, title: s(x.title) || folderOf(path), displayPath: folderOf(path) } });
         if (Array.isArray(x.sessionIds)) for (const sid of x.sessionIds) if (typeof sid === 'string') wsOfSession.set(sid, id);
       }
-      const sch = rec(await safe('schedule', () => svc.schedule?.list?.({ limit: 100 })));
+      const sch = rec(wants('schedule') ? await safe('schedule', () => svc.schedule?.list?.({ limit: 100 })) : undefined);
       if (Array.isArray(sch.items)) for (const it of sch.items) {
         const x = rec(it), id = s(x.id);
         if (!id) continue;
@@ -121,7 +128,7 @@ export function createSources(get: () => SourceServices, log: (m: string) => voi
           runs: lastAt !== undefined && Number.isFinite(lastAt) ? [{ at: lastAt, ...(s(last.targetSessionId) ? { agentId: s(last.targetSessionId) } : {}) }] : [],
         } });
       }
-      const mcp = await safe('mcp', () => svc.mcpManager?.list?.());
+      const mcp = wants('mcp') ? await safe('mcp', () => svc.mcpManager?.list?.()) : undefined;
       if (Array.isArray(mcp)) {
         servers = [];
         const names = await connectorNames(svc);
@@ -134,6 +141,7 @@ export function createSources(get: () => SourceServices, log: (m: string) => voi
           r.push({ type: 'connector', data: { id: name, title: named?.title ?? name, ...(named?.titleZh ? { titleZh: named.titleZh } : {}), state: MCP_STATE[s(rec(x.status).state) ?? ''] ?? 'unknown' } });
         }
       }
+      if (!wants('plugins')) return out(r);
       // Plugins the member installed, not the Host's own modules: the plugin manager's bundles the profile declares
       // (only names and on/off). Without a plugin manager, the module inventory minus DSH's own packages.
       const bundles = await safe('bundles', () => svc.pluginManager?.listBundles?.());

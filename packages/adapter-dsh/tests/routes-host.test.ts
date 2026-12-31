@@ -205,3 +205,41 @@ test('host: the snapshot says when today is kept in memory only (storage unavail
   assert.equal(h2.snapshot().storage, 'persistent');
   await h2.dispose();
 });
+
+// DSH builds the plugin list from every installed package on each call (hundreds of milliseconds, on the main
+// thread). Reading it on every look at the registry made the host's start take 8 s longer.
+test('host: waiting for the workspace registry does not re-read the plugins', async () => {
+  let rows: unknown[] = [], pluginReads = 0, looks = 0;
+  const ctx = fakeCtx({
+    workspaceRegistry: { list: () => { if (++looks === 5) rows = [{ id: 'w1', title: 'Finance', path: '/Users/me/work/finance', sessionIds: ['s1'] }]; return rows; } },
+    pluginManager: { listBundles: () => { pluginReads++; return []; } },
+    pluginInventory: { list: () => { pluginReads++; return { entries: [] }; } },
+  });
+  const host = await startDshHost({ on: ctx.on, service: ctx.service, events: memoryKv(), places: memoryKv(), now: () => T0, flushMs: 0, refreshMs: 1e9 });
+  await host.ready;
+  assert.ok(looks >= 5, 'the registry is looked at until it answers');
+  assert.ok(host.snapshot().events.some((x) => JSON.stringify(x).includes('Finance')), 'the late workspace is known');
+  assert.equal(pluginReads, 4, 'bundles and inventory: once at start, once when the wait is over');
+  await host.dispose();
+});
+
+test('host: a change event reads only its own source', async () => {
+  const reads: string[] = [];
+  const count = <T>(name: string, v: T) => () => { reads.push(name); return v; };
+  const ctx = fakeCtx({
+    workspaceRegistry: { list: count('workspaces', [{ id: 'w1', title: 'Finance', path: '/f', sessionIds: [] }]) },
+    schedule: { list: count('schedule', { items: [] }) },
+    mcpManager: { list: count('mcp', []) },
+    pluginManager: { listBundles: count('bundles', []) },
+    pluginInventory: { list: count('plugins', { entries: [] }) },
+  });
+  const host = await startDshHost({ on: ctx.on, service: ctx.service, events: memoryKv(), places: memoryKv(), now: () => T0, flushMs: 0, refreshMs: 1e9 });
+  await host.ready;
+  for (const [event, expected] of [['mcp-manager/status', ['mcp']], ['schedule/changed', ['schedule']], ['plugin-manager/changed', ['bundles', 'plugins']]] as const) {
+    reads.length = 0;
+    ctx.emit(event);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(reads, expected, event);
+  }
+  await host.dispose();
+});
